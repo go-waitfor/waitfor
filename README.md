@@ -122,8 +122,11 @@ with a canceled context.
 | `WithAttemptObserver(func(Attempt))` | `nil` | Optional retry notification |
 
 Intervals use durations directly, with no conversion from seconds. The base
-interval grows exponentially; jitter varies it by the configured factor above or
-below the base, and the resulting delay is capped at the maximum interval.
+interval grows exponentially. Jitter samples uniformly from the whole nanoseconds
+within the configured range, then caps the delay at the maximum interval.
+For example, 50% jitter on a 3 ns base allows 2, 3, or 4 ns. The same factor
+on a 1 ns base always yields 1 ns.
+
 Every resource has independent backoff state. A multiplier above one increases
 the base by at least one nanosecond per retry until it reaches the cap.
 

@@ -3,6 +3,8 @@ package waitfor
 import (
 	"context"
 	"errors"
+	"math"
+	"math/bits"
 	"math/rand/v2"
 	"time"
 )
@@ -90,17 +92,29 @@ func (o options) nextInterval(base time.Duration) time.Duration {
 }
 
 func (o options) retryDelay(base time.Duration) time.Duration {
-	if o.randomizationFactor == 0 {
+	spread := jitterSpread(base, o.randomizationFactor)
+	if spread == 0 {
 		return base
 	}
 
-	spread := float64(base) * o.randomizationFactor
-	delay := float64(base) - spread + rand.Float64()*(2*spread+1)
-	if delay >= float64(o.maxInterval) {
-		return o.maxInterval
+	// Sample both endpoints before capping. Even the full range of a
+	// positive int64 duration fits in uint64, including the extra endpoint.
+	delay := uint64(base) - spread + rand.Uint64N(2*spread+1)
+	return time.Duration(min(delay, uint64(o.maxInterval)))
+}
+
+// jitterSpread returns floor(base * factor) without rounding large durations
+// to float64. The validated factor is in [0, 1].
+func jitterSpread(base time.Duration, factor float64) uint64 {
+	if factor == 1 {
+		return uint64(base)
 	}
 
-	return time.Duration(delay)
+	// factor = fraction * 2^exponent, with exponent <= 0. Scaling the
+	// fraction by 2^64 makes the high word the whole part of base * fraction.
+	fraction, exponent := math.Frexp(factor)
+	whole, _ := bits.Mul64(uint64(base), uint64(fraction*(1<<64)))
+	return whole >> -exponent
 }
 
 func retryFits(ctx context.Context, delay time.Duration) bool {

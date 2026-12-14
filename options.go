@@ -138,9 +138,10 @@ func WithMultiplier(multiplier float64) Option {
 		Build()
 }
 
-// WithRandomizationFactor sets jitter in the range [0, 1]. The default is 0.5;
-// zero disables jitter. Actual delays remain capped by WithMaxInterval. Timing
-// values whose jitter calculation could overflow time.Duration are invalid.
+// WithRandomizationFactor sets jitter in the range [0, 1]. The default is 0.5.
+// The spread on each side of the base interval rounds down to whole nanoseconds.
+// A zero spread disables jitter. Actual delays remain capped by WithMaxInterval.
+// Timing values whose jitter calculation could overflow time.Duration are invalid.
 func WithRandomizationFactor(factor float64) Option {
 	return goopt.New(func(opts *options, input float64) { opts.randomizationFactor = input }).
 		Value(factor).
