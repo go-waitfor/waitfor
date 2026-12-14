@@ -700,6 +700,69 @@ func TestCheckWrappedCancellationCause(t *testing.T) {
 	}
 }
 
+func TestCheckCancellationErrors(t *testing.T) {
+	shutdown := &readinessError{"shutdown"}
+	wrappedCancel := fmt.Errorf("probe: %w", context.Canceled)
+	wrappedCause := fmt.Errorf("probe: %w", shutdown)
+	joinedCause := errors.Join(context.Canceled, shutdown)
+	for _, tc := range []struct {
+		name     string
+		cause    error
+		probeErr error
+		want     error
+	}{
+		{"context only", nil, nil, context.Canceled},
+		{"direct", nil, context.Canceled, context.Canceled},
+		{"wrapped", nil, wrappedCancel, wrappedCancel},
+		{"cause includes cancellation", joinedCause, context.Canceled, joinedCause},
+		{"probe includes both", shutdown, joinedCause, joinedCause},
+		{"probe wraps cause", shutdown, wrappedCause, errors.Join(wrappedCause, context.Canceled)},
+		{"same failure and cause", shutdown, shutdown, errors.Join(shutdown, context.Canceled)},
+		{"distinct cause", shutdown, wrappedCancel, errors.Join(wrappedCancel, shutdown)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancelCause(context.Background())
+			defer cancel(nil)
+			runner := testRunner(t, func(*url.URL) (Resource, error) {
+				return ResourceFunc(func(context.Context) error {
+					cancel(tc.cause)
+					return tc.probeErr
+				}), nil
+			})
+			results, err := runner.Check(ctx, []string{"test://host"})
+			require.Len(t, results, 1)
+			require.EqualError(t, err, ErrWait.Error()+": test://host: "+tc.want.Error())
+			require.Equal(t, tc.want, results[0].Err)
+			for _, got := range []error{err, results[0].Err} {
+				if tc.probeErr != nil {
+					require.ErrorIs(t, got, tc.probeErr)
+				}
+				require.ErrorIs(t, got, context.Canceled)
+				if tc.cause != nil {
+					require.ErrorIs(t, got, tc.cause)
+					var typed *readinessError
+					require.ErrorAs(t, got, &typed)
+					require.Same(t, shutdown, typed)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckProbeReturnsDeadlineError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := testRunner(t, func(*url.URL) (Resource, error) {
+			return ResourceFunc(func(ctx context.Context) error {
+				<-ctx.Done()
+				return ctx.Err()
+			}), nil
+		})
+		results, err := runner.Check(context.Background(), []string{"test://host"}, WithMaxElapsedTime(time.Second))
+		require.Equal(t, context.DeadlineExceeded, results[0].Err)
+		require.EqualError(t, err, ErrWait.Error()+": test://host: "+context.DeadlineExceeded.Error())
+	})
+}
+
 func TestBackoffFractionalNanosecondGrowth(t *testing.T) {
 	failure := errors.New("offline")
 	runner := testRunner(t, func(*url.URL) (Resource, error) {

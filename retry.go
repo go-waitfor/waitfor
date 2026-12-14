@@ -154,9 +154,22 @@ func cancellationError(ctx context.Context, last error) error {
 	}
 
 	cause := context.Cause(ctx)
-	if errors.Is(cause, err) {
-		return errors.Join(last, cause)
+	// Keep the outer error when the probe and the cause wrap one another.
+	if errors.Is(last, cause) {
+		cause = nil
+	} else if errors.Is(cause, last) {
+		last = nil
 	}
 
-	return errors.Join(last, err, cause)
+	if !errors.Is(last, err) && !errors.Is(cause, err) {
+		return errors.Join(last, err, cause)
+	}
+	if last == nil {
+		return cause
+	}
+	if cause == nil {
+		return last
+	}
+
+	return errors.Join(last, cause)
 }

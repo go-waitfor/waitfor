@@ -180,11 +180,14 @@ results have `Err == nil`. Invalid retry options return nil results and a
 configuration error.
 
 Resource failures return the results together with a `*WaitError`. It retains
-`ErrWait` and ordered `ResourceError` entries in its error tree. Attempt exhaustion
-preserves the final original resource error, rather than collecting every
-intermediate failure. On cancellation, the last failure is joined with the context
-error and any distinct cancellation cause. Completed successes remain successful
-if another resource subsequently times out.
+`ErrWait` and ordered `ResourceError` entries in its error tree. When attempts
+run out, the result preserves the final original resource error.
+
+On cancellation, the result retains the last failure, the context error, and
+any distinct cancellation cause. The runner skips errors already present in
+the error chain. For example, if a probe returns `ctx.Err()` and there is no
+separate cause, `Result.Err` holds that error directly. Completed successes
+remain successful if another resource subsequently times out.
 
 Formatted wait errors omit URL userinfo, query strings, and fragments. For
 sensitive or opaque URLs they also omit the underlying error text, which can

@@ -39,8 +39,9 @@ type (
 
 	// Result describes one requested resource. Attempts counts Resource.Test calls;
 	// resolution failures have zero attempts. Duration includes resolution, attempts,
-	// delays, and observer calls. Err retains the final resource error, joined with
-	// cancellation errors when applicable. Successful results have a nil Err.
+	// delays, and observer calls. Err retains the final resource error and any
+	// distinct context error and cancellation cause. A single error is returned
+	// directly. Successful results have a nil Err.
 	Result struct {
 		Resource string
 		Attempts int
