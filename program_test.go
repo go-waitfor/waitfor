@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -181,6 +183,37 @@ func TestRunSkipsCommandOnReadinessFailure(t *testing.T) {
 	require.ErrorIs(t, err, ErrWait)
 	require.ErrorIs(t, err, ErrResourceNotFound)
 	assert.Nil(t, output)
+}
+
+func TestRunSkipsCommandAfterDeadline(t *testing.T) {
+	for _, method := range []string{"Run", "RunTo"} {
+		t.Run(method, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				runner := testRunner(t, func(u *url.URL) (Resource, error) {
+					t.Error("expired wait invoked factory")
+					return readyFactory(u)
+				})
+				program := helperProgram(t, "echo", "")
+				program.Resources = []string{"test://ready"}
+				ctx := delayedDeadline(t, nil)
+				time.Sleep(time.Second)
+				require.NoError(t, ctx.Err())
+
+				var err error
+				if method == "Run" {
+					var output []byte
+					output, err = runner.Run(ctx, program)
+					assert.Empty(t, output)
+				} else {
+					var output bytes.Buffer
+					err = runner.RunTo(ctx, program, &output)
+					assert.Empty(t, output.String())
+				}
+				require.ErrorIs(t, err, ErrWait)
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+			})
+		})
+	}
 }
 
 func TestRunCancellationTerminatesStartedProcess(t *testing.T) {

@@ -129,7 +129,14 @@ func waitForRetry(ctx context.Context, delay time.Duration) {
 func cancellationError(ctx context.Context, last error) error {
 	err := ctx.Err()
 	if err == nil {
-		return nil
+		if retryFits(ctx, 0) {
+			return nil
+		}
+
+		// The deadline has passed, but its timer may still be pending. Wait
+		// for cancellation to retain the caller's deadline cause.
+		<-ctx.Done()
+		err = ctx.Err()
 	}
 
 	cause := context.Cause(ctx)

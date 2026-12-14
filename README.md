@@ -93,10 +93,14 @@ until success or cancellation by the caller or the configured elapsed limit.
 
 A positive `WithMaxElapsedTime` creates one deadline shared by all resources,
 starting before dispatch. The earlier of this deadline and the caller's deadline
-wins. Attempt and elapsed limits can both be set; the first reached stops that
-resource. Cancellation observed after an attempt takes precedence over its
-success or exhausted attempt limit. A context already canceled at entry performs
-no resource tests.
+wins. Each resource stops when it reaches either its attempt limit or the
+shared deadline.
+
+A probe finishing at or after the deadline fails with `context.DeadlineExceeded`,
+even if the context timer has yet to signal cancellation. The same deadline
+prevents queued resources from starting. Cancellation observed after an attempt
+takes precedence over its success or exhausted attempt limit. A context already
+canceled at entry performs no resource tests.
 
 Cancellation is cooperative. Factories must construct resources promptly.
 `Resource.Test` must honor the supplied context, and observers must return

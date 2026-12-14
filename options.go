@@ -117,8 +117,9 @@ func WithMaxConcurrency(limit int) Option {
 
 // WithMaxElapsedTime sets one deadline shared by all resources in a wait. Zero
 // (the default) disables this limit. Negative values are invalid. The earlier
-// caller deadline wins. Expiration cancels context-aware attempts and is
-// inspectable as context.DeadlineExceeded. This option does not limit a Program.
+// caller deadline wins. A probe finishing at or after the deadline fails with
+// context.DeadlineExceeded, even if the cancellation signal is still pending.
+// This option does not limit a Program's execution time.
 func WithMaxElapsedTime(limit time.Duration) Option {
 	return goopt.New(func(opts *options, input time.Duration) { opts.maxElapsedTime = input }).
 		Value(limit).

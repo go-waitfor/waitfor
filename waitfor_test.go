@@ -371,6 +371,73 @@ func TestCheckCallerDeadlineAndCause(t *testing.T) {
 	assert.Equal(t, 1, results[0].Attempts)
 }
 
+// Model a deadline timer whose callback runs one second late in a synctest bubble.
+type delayedDeadlineContext struct {
+	context.Context
+	deadline time.Time
+}
+
+func (c delayedDeadlineContext) Deadline() (time.Time, bool) { return c.deadline, true }
+
+func delayedDeadline(t *testing.T, cause error) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithTimeoutCause(context.Background(), 2*time.Second, cause)
+	t.Cleanup(cancel)
+	return delayedDeadlineContext{ctx, time.Now().Add(time.Second)}
+}
+
+func TestCheckDelayedDeadline(t *testing.T) {
+	cause := errors.New("caller deadline")
+	failure := errors.New("not ready")
+	for _, tc := range []struct {
+		name       string
+		resolution time.Duration
+		probe      time.Duration
+		probeErr   error
+		attempts   int
+	}{
+		{"resolution", time.Second, 0, nil, 0},
+		{"success at deadline", 0, time.Second, nil, 1},
+		{"success after deadline", 0, time.Second + time.Nanosecond, nil, 1},
+		{"last failure", 0, time.Second, failure, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx := delayedDeadline(t, cause)
+				var resolved []string
+				runner := testRunner(t, func(u *url.URL) (Resource, error) {
+					resolved = append(resolved, u.Host)
+					if u.Host != "slow" {
+						return readyFactory(u)
+					}
+					time.Sleep(tc.resolution)
+					return ResourceFunc(func(ctx context.Context) error {
+						time.Sleep(tc.probe)
+						assert.NoError(t, ctx.Err(), "deadline signal should still be pending")
+						return tc.probeErr
+					}), nil
+				})
+
+				results, err := runner.Check(ctx, []string{"test://ready", "test://slow", "test://queued"},
+					WithMaxConcurrency(1), WithMaxElapsedTime(time.Hour), WithAttempts(1))
+				require.ErrorIs(t, err, ErrWait)
+				require.Equal(t, []string{"ready", "slow"}, resolved)
+				require.Len(t, results, 3)
+				assert.NoError(t, results[0].Err)
+				assert.Equal(t, tc.attempts, results[1].Attempts)
+				assert.Zero(t, results[2].Attempts)
+				for _, result := range results[1:] {
+					assert.ErrorIs(t, result.Err, context.DeadlineExceeded)
+					assert.ErrorIs(t, result.Err, cause)
+				}
+				if tc.probeErr != nil {
+					assert.ErrorIs(t, results[1].Err, tc.probeErr)
+				}
+			})
+		})
+	}
+}
+
 func TestCheckPreCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
